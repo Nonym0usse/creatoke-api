@@ -14,6 +14,7 @@ const AUTO_MIGRATIONS = [
   "2026-11-07-password-resets.sql",
   "2026-11-07-site-visit-days.sql",
   "2026-11-07-site-visit-months.sql",
+  "2026-12-17-email-templates.sql",
 ];
 
 export async function ensureTables(): Promise<void> {

@@ -1,4 +1,4 @@
-import { execute, selectOne, selectRows } from "../../database/mysql.ts";
+import { execute, insertRow, newId, selectOne, selectRows } from "../../database/mysql.ts";
 import { renderEmailTemplate, logoBase64 } from "../../services/mailer.ts";
 
 // Emails de la séquence éditeurs dont le contenu est éditable depuis l'admin.
@@ -99,6 +99,28 @@ const escapeHtml = (text: string): string =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
+// Modèle personnel créé par l'admin (table email_templates), utilisé pour les
+// e-mails personnalisés : sans lien avec la séquence de relances.
+export interface SavedTemplate extends EmailTemplate {
+  id: string;
+  name: string;
+}
+
+const NAME_MAX = 120;
+
+// Sujet et texte obligatoires, sans espaces superflus
+export function checkEmail(subject: unknown, body: unknown): EmailTemplate {
+  if (typeof subject !== "string" || !subject.trim()) throw new Error("INVALID_SUBJECT");
+  if (typeof body !== "string" || !body.trim()) throw new Error("INVALID_BODY");
+  // Un sujet tient sur une seule ligne
+  return { subject: subject.trim().replace(/\s*[\r\n]+\s*/g, " "), body: body.trim() };
+}
+
+function checkName(name: unknown): string {
+  if (typeof name !== "string" || !name.trim() || name.trim().length > NAME_MAX) throw new Error("INVALID_NAME");
+  return name.trim();
+}
+
 const isTemplateKey = (key: string): key is TemplateKey =>
   (TEMPLATE_KEYS as readonly string[]).includes(key);
 
@@ -131,12 +153,11 @@ export class ProspectTemplates {
 
   async updateTemplate(key: string, subject: unknown, body: unknown): Promise<void> {
     if (!isTemplateKey(key)) throw new Error("INVALID_TEMPLATE_KEY");
-    if (typeof subject !== "string" || !subject.trim()) throw new Error("INVALID_SUBJECT");
-    if (typeof body !== "string" || !body.trim()) throw new Error("INVALID_BODY");
+    const email = checkEmail(subject, body);
     await execute(
       `INSERT INTO prospect_templates (template_key, subject, body) VALUES (?, ?, ?)
        ON DUPLICATE KEY UPDATE subject = VALUES(subject), body = VALUES(body)`,
-      [key, subject.trim(), body.trim()],
+      [key, email.subject, email.body],
     );
   }
 
@@ -145,6 +166,31 @@ export class ProspectTemplates {
     if (!isTemplateKey(key)) throw new Error("INVALID_TEMPLATE_KEY");
     await execute("DELETE FROM prospect_templates WHERE template_key = ?", [key]);
     return DEFAULT_TEMPLATES[key];
+  }
+
+  // ---------------- Modèles personnels ----------------
+
+  async listSaved(): Promise<SavedTemplate[]> {
+    return selectRows<SavedTemplate>("SELECT id, name, subject, body, updatedAt FROM email_templates ORDER BY name");
+  }
+
+  async createSaved(name: unknown, subject: unknown, body: unknown): Promise<SavedTemplate> {
+    const template = { id: newId(), name: checkName(name), ...checkEmail(subject, body) };
+    await insertRow("email_templates", template);
+    return template;
+  }
+
+  async updateSaved(id: string, name: unknown, subject: unknown, body: unknown): Promise<SavedTemplate> {
+    const template = { id, name: checkName(name), ...checkEmail(subject, body) };
+    const result = await execute("UPDATE email_templates SET name = ?, subject = ?, body = ? WHERE id = ?", [
+      template.name, template.subject, template.body, id,
+    ]);
+    if (result.affectedRows === 0) throw new Error("NOT_FOUND");
+    return template;
+  }
+
+  async deleteSaved(id: string): Promise<void> {
+    await execute("DELETE FROM email_templates WHERE id = ?", [id]);
   }
 
   // Sujet : simple substitution des variables, en texte brut.

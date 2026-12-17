@@ -16,9 +16,12 @@ export type PublicDir = (typeof PUBLIC_DIRS)[number];
 export const isPublicDir = (dir: string): dir is PublicDir =>
   (PUBLIC_DIRS as readonly string[]).includes(dir);
 
+// Vidéos déjà publiées sur les réseaux, gardées pour pouvoir les republier.
+export const VIDEO_DIR = path.join(UPLOAD_DIR, "videos");
+
 const BASE_PUBLIC_URL = (process.env.BASE_PUBLIC_URL || "").replace(/\/+$/, ""); // ex: https://api.creatoke.fr
 
-for (const dir of [UPLOAD_DIR, ...PUBLIC_DIRS.map((d) => path.join(UPLOAD_DIR, d)), PRIVATE_DIR]) {
+for (const dir of [UPLOAD_DIR, ...PUBLIC_DIRS.map((d) => path.join(UPLOAD_DIR, d)), VIDEO_DIR, PRIVATE_DIR]) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 

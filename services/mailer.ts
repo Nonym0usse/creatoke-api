@@ -50,6 +50,9 @@ export const MAIL_FROM = `Creatoke <${process.env.user || "no-reply@creatoke.com
 
 export const PROSPECT_FROM = `Creatoke <${process.env.PROSPECT_SMTP_USER || "no-reply@creatoke.com"}>`;
 
+// Réponses des éditeurs : l'expéditeur no-reply n'est pas relevé.
+export const PROSPECT_REPLY_TO = process.env.PROSPECT_REPLY_TO || "contact@creatoke.com";
+
 export async function renderEmailTemplate(templatePath: string, data: ejs.Data): Promise<string> {
   const template = await fs.promises.readFile(templatePath, "utf8");
   return ejs.render(template, data);

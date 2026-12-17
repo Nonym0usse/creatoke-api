@@ -3,6 +3,9 @@
 // Chaque publication (page « Publier une vidéo » ou assistant IA) y est
 // enregistrée avec le résultat de chaque réseau.
 import { execute, selectRows } from "../../database/mysql.ts";
+import fs from "node:fs";
+import path from "node:path";
+import { VIDEO_DIR } from "../storage.ts";
 import type { PublishResult } from "./common.ts";
 
 export type VideoSource = "site" | "assistant";
@@ -29,17 +32,28 @@ export async function startVideoPost(post: { title: string; description: string;
   return result.insertId;
 }
 
-export async function finishVideoPost(id: number, outcome: { videoUrl?: string; results?: PublishResult[]; error?: string }) {
+export async function finishVideoPost(id: number, outcome: { results?: PublishResult[]; error?: string }) {
   await execute(
-    "UPDATE video_posts SET status = ?, video_url = COALESCE(?, video_url), results = ?, error = ?, finished_at = UTC_TIMESTAMP() WHERE id = ?",
+    "UPDATE video_posts SET status = ?, results = ?, error = ?, finished_at = UTC_TIMESTAMP() WHERE id = ?",
     [
       outcome.error ? "failed" : "done",
-      outcome.videoUrl ?? null,
       outcome.results ? JSON.stringify(outcome.results) : null,
       outcome.error ?? null,
       id,
     ],
   );
+}
+
+// Fichier gardé sur le serveur pour cette publication (uploads/videos/…), ou null : les
+// vidéos publiées avant le 17/12/2026 étaient supprimées après l'envoi.
+export function keptVideoPath(post: Pick<VideoPostRow, "video_url">): string | null {
+  if (!post.video_url) return null;
+  const file = path.join(VIDEO_DIR, path.basename(post.video_url));
+  return fs.existsSync(file) ? file : null;
+}
+
+export async function setVideoFile(id: number, filePath: string): Promise<void> {
+  await execute("UPDATE video_posts SET video_url = ? WHERE id = ?", [`videos/${path.basename(filePath)}`, id]);
 }
 
 export async function listVideoPosts(limit = 20): Promise<VideoPostRow[]> {

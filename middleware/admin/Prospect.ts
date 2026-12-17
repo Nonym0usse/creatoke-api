@@ -4,8 +4,9 @@ import {
   prospectTransporter,
   mailOptions,
   PROSPECT_FROM,
+  PROSPECT_REPLY_TO,
 } from "../../services/mailer.ts";
-import { ProspectTemplates, type TemplateKey } from "./ProspectTemplates.ts";
+import { ProspectTemplates, checkEmail, type EmailTemplate, type TemplateKey } from "./ProspectTemplates.ts";
 
 // Étapes de la séquence de relance (jours après l'envoi initial J0).
 // step = prochaine étape à envoyer pour un contact actif.
@@ -114,6 +115,31 @@ export class Prospect {
     await this.addHistory(id, { step: 1, label: "Envoi initial (J0)", ok: true });
   }
 
+  // E-mail personnalisé, écrit pour ce contact : possible à tout moment, sans effet
+  // sur le statut ni sur les relances. L'envoi (ou son échec) est gardé dans l'historique.
+  async sendCustomEmail(id: string, subject: unknown, body: unknown): Promise<void> {
+    const email = checkEmail(subject, body);
+    const prospect = await selectOne("SELECT * FROM prospects WHERE id = ?", [id]);
+    if (!prospect) throw new Error("NOT_FOUND");
+
+    const sentSubject = this.templates.renderSubject(email.subject, this.valuesOf(prospect));
+    const entry = {
+      step: Number(prospect.currentStep ?? 0),
+      label: Array.from(`E-mail personnalisé : ${sentSubject}`).slice(0, 250).join(""),
+    };
+    try {
+      await this.sendEmail(prospect, email);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await this.addHistory(id, { ...entry, ok: false, error: message }).catch(() => undefined);
+      throw error;
+    }
+    // L'e-mail est parti : un incident d'historique ne doit pas faire croire à un échec (et à un renvoi)
+    await this.addHistory(id, { ...entry, ok: true }).catch((error) =>
+      console.error("sendCustomEmail: historique non enregistré:", error instanceof Error ? error.message : error),
+    );
+  }
+
   // L'éditeur a répondu : la séquence s'arrête.
   async markReplied(id: string): Promise<void> {
     const result = await execute("UPDATE prospects SET sequenceStatus = 'replied' WHERE id = ?", [id]);
@@ -184,18 +210,26 @@ export class Prospect {
   }
 
   private async sendProspectEmail(prospect: DbRecord, templateKey: TemplateKey): Promise<void> {
-    const template = await this.templates.getTemplate(templateKey);
-    const values = {
+    await this.sendEmail(prospect, await this.templates.getTemplate(templateKey));
+  }
+
+  private valuesOf(prospect: DbRecord) {
+    return {
       prenom: String(prospect.prenom ?? ""),
       nom: String(prospect.nom ?? ""),
       societe: String(prospect.societe ?? ""),
       titre: String(prospect.titre_chanson ?? ""),
       lien: String(prospect.lien_musique ?? ""),
     };
+  }
+
+  private async sendEmail(prospect: DbRecord, template: EmailTemplate): Promise<void> {
+    const values = this.valuesOf(prospect);
     const subject = this.templates.renderSubject(template.subject, values);
     const emailHtml = await this.templates.renderBody(template.body, values);
-    await prospectTransporter.sendMail(
-      mailOptions(String(prospect.email), subject, emailHtml, undefined, PROSPECT_FROM),
-    );
+    await prospectTransporter.sendMail({
+      ...mailOptions(String(prospect.email), subject, emailHtml, undefined, PROSPECT_FROM),
+      replyTo: PROSPECT_REPLY_TO,
+    });
   }
 }

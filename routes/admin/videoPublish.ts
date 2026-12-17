@@ -6,9 +6,9 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { networkStatus } from "../../services/social/uploadPost.ts";
 import { startPublication } from "../../services/social/publishJob.ts";
-import { getVideoPost } from "../../services/social/history.ts";
+import { getVideoPost, keptVideoPath, listVideoPosts } from "../../services/social/history.ts";
 import { NETWORK_IDS, SongLinkError, songLink, type NetworkId } from "../../services/social/common.ts";
-import { UPLOAD_DIR } from "../../services/storage.ts";
+import { UPLOAD_DIR, buildPublicUrl } from "../../services/storage.ts";
 import verifyTokenMiddleware from "../../database/auth.ts";
 
 const router = express.Router();
@@ -42,6 +42,33 @@ function truncateText(text: string | undefined, max = 280): string {
   return Array.from(text).slice(0, max).join("");
 }
 
+interface ParsedPublication {
+  title: string;
+  description: string;
+  link?: string;
+  networks?: NetworkId[];
+}
+
+// Titre, texte, réseaux et lien de chanson envoyés par la page (nouvelle vidéo ou republication)
+function parsePublication(body: any): ParsedPublication | { message: string } {
+  const title = String(body?.title || "").trim();
+  const description = truncateText(String(body?.description || "").trim(), 280);
+  if (!title || !description) return { message: "Titre et description obligatoires." };
+
+  const requested = String(body?.networks || "")
+    .split(",")
+    .map((n) => n.trim())
+    .filter(Boolean);
+  const networks = requested.filter((n): n is NetworkId => (NETWORK_IDS as readonly string[]).includes(n));
+  if (requested.length && !networks.length) return { message: "Aucun réseau valide choisi." };
+
+  try {
+    return { title, description, link: songLink(body?.link), networks: networks.length ? networks : undefined };
+  } catch (error) {
+    return { message: error instanceof SongLinkError ? error.message : "Lien de chanson invalide." };
+  }
+}
+
 // Réseaux connectés sur le profil Upload-Post, affichés sur la page de publication
 router.get("/networks", verifyTokenMiddleware, async (_req: Request, res: Response) => {
   try {
@@ -62,43 +89,66 @@ router.post("/publish", verifyTokenMiddleware, upload.single("video"), async (re
   }
   const sourcePath = req.file.path;
 
-  const title = String(req.body?.title || "").trim();
-  const description = truncateText(String(req.body?.description || "").trim(), 280);
-  const requested = String(req.body?.networks || "")
-    .split(",")
-    .map((n) => n.trim())
-    .filter(Boolean);
-  const networks = requested.filter((n): n is NetworkId => (NETWORK_IDS as readonly string[]).includes(n));
-
-  if (!title || !description) {
+  const parsed = parsePublication(req.body);
+  if ("message" in parsed) {
     await fs.promises.unlink(sourcePath).catch(() => {});
-    return res.status(400).json({ status: "error", message: "Titre et description obligatoires." });
-  }
-  if (requested.length && !networks.length) {
-    await fs.promises.unlink(sourcePath).catch(() => {});
-    return res.status(400).json({ status: "error", message: "Aucun réseau valide choisi." });
-  }
-  let link: string | undefined;
-  try {
-    link = songLink(req.body?.link);
-  } catch (error) {
-    await fs.promises.unlink(sourcePath).catch(() => {});
-    const message = error instanceof SongLinkError ? error.message : "Lien de chanson invalide.";
-    return res.status(400).json({ status: "error", message });
+    return res.status(400).json({ status: "error", message: parsed.message });
   }
 
   try {
     const id = await startPublication({
+      ...parsed,
       sourcePath,
-      title,
-      description,
-      link,
-      networks: networks.length ? networks : undefined,
       source: "site",
     });
     return res.status(202).json({ status: "running", id });
   } catch (error) {
     await fs.promises.unlink(sourcePath).catch(() => {});
+    return res.status(500).json({ status: "error", message: error instanceof Error ? error.message : "Erreur serveur" });
+  }
+});
+
+// Vidéos déjà publiées, les plus récentes d'abord. videoUrl : null si le fichier n'est plus sur
+// le serveur. Le lien de chanson, gardé à la fin du texte, est renvoyé à part.
+router.get("/posts", verifyTokenMiddleware, async (req: Request, res: Response) => {
+  try {
+    const posts = await listVideoPosts(200);
+    res.json(
+      posts.map((post) => {
+        const [, text, link] = (post.description ?? "").match(/^([\s\S]*?)(?:\n\n(https?:\/\/\S+\/song\/\S+))?$/) ?? [];
+        const file = keptVideoPath(post);
+        return {
+          id: post.id,
+          title: post.title,
+          description: text ?? "",
+          link: link ?? null,
+          status: post.status,
+          error: post.error,
+          results: post.results ? JSON.parse(post.results) : [],
+          createdAt: post.created_at,
+          videoUrl: file ? buildPublicUrl(req, `videos/${path.basename(file)}`) : null,
+        };
+      }),
+    );
+  } catch (error) {
+    res.status(500).json({ status: "error", message: error instanceof Error ? error.message : "Erreur serveur" });
+  }
+});
+
+// Republie une vidéo gardée sur le serveur, avec le titre, le texte et les réseaux choisis.
+// Nouvelle ligne d'historique : suivi avec GET /video/posts/:id, comme une première publication.
+router.post("/posts/:id/republish", verifyTokenMiddleware, async (req: Request, res: Response) => {
+  const parsed = parsePublication(req.body);
+  if ("message" in parsed) return res.status(400).json({ status: "error", message: parsed.message });
+  try {
+    const post = await getVideoPost(Number(req.params.id));
+    const keptPath = post && keptVideoPath(post);
+    if (!keptPath) {
+      return res.status(404).json({ status: "error", message: "Le fichier de cette vidéo n'est plus sur le serveur : choisissez-le sur votre ordinateur." });
+    }
+    const id = await startPublication({ ...parsed, keptPath, source: "site" });
+    return res.status(202).json({ status: "running", id });
+  } catch (error) {
     return res.status(500).json({ status: "error", message: error instanceof Error ? error.message : "Erreur serveur" });
   }
 });

@@ -92,6 +92,50 @@ router.delete("/templates/:key", verifyTokenMiddleware, async (req: Request, res
   }
 });
 
+// Modèles personnels (e-mails personnalisés) : créer, modifier, supprimer.
+router.get("/saved-templates", verifyTokenMiddleware, async (_req: Request, res: Response) => {
+  try {
+    res.status(200).json(await templates.listSaved());
+  } catch (error) {
+    res.status(400).json({ error: errorMessage(error) });
+  }
+});
+
+router.post("/saved-templates", verifyTokenMiddleware, async (req: Request, res: Response) => {
+  try {
+    res.status(200).json(await templates.createSaved(req.body?.name, req.body?.subject, req.body?.body));
+  } catch (error) {
+    res.status(400).json({ error: errorMessage(error) });
+  }
+});
+
+router.put("/saved-templates/:id", verifyTokenMiddleware, async (req: Request, res: Response) => {
+  try {
+    res.status(200).json(await templates.updateSaved(req.params.id, req.body?.name, req.body?.subject, req.body?.body));
+  } catch (error) {
+    res.status(400).json({ error: errorMessage(error) });
+  }
+});
+
+router.delete("/saved-templates/:id", verifyTokenMiddleware, async (req: Request, res: Response) => {
+  try {
+    await templates.deleteSaved(req.params.id);
+    res.status(200).json({ success: "OK" });
+  } catch (error) {
+    res.status(400).json({ error: errorMessage(error) });
+  }
+});
+
+// E-mail personnalisé à un contact (sans effet sur ses relances).
+router.post("/send-email/:id", verifyTokenMiddleware, async (req: Request, res: Response) => {
+  try {
+    await prospect.sendCustomEmail(req.params.id, req.body?.subject, req.body?.body);
+    res.status(200).json({ success: "OK" });
+  } catch (error) {
+    res.status(400).json({ error: errorMessage(error) });
+  }
+});
+
 // Déclenchement manuel du job de relances (tests / rattrapage).
 router.post("/run-sequence", verifyTokenMiddleware, async (_req: Request, res: Response) => {
   try {
