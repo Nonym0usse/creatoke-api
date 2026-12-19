@@ -10,12 +10,17 @@ export class Comment {
     return "OK";
   }
 
+  // Avec l'e-mail des visiteurs : réservé aux administrateurs.
   async getAllComments(): Promise<DbRecord[]> {
     return selectRows("SELECT * FROM comment ORDER BY id");
   }
 
+  // Liste publique (fiche d'une chanson) : ne jamais y ajouter l'e-mail des visiteurs.
   async getComments(id: string): Promise<DbRecord[]> {
-    return selectRows("SELECT * FROM comment WHERE music_id = ? ORDER BY id", [id]);
+    return selectRows(
+      "SELECT id, music_id, name, ratings, comment, created_at FROM comment WHERE music_id = ? ORDER BY id",
+      [id],
+    );
   }
 
   async deleteComment(id: string): Promise<string> {

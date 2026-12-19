@@ -26,7 +26,7 @@ router.get("/list/:id", async (req: Request, res: Response) => {
   }
 });
 
-router.get("/list-all", async (_req: Request, res: Response) => {
+router.get("/list-all", verifyTokenMiddleware, async (_req: Request, res: Response) => {
   try {
     const data = await comment.getAllComments();
     res.status(200).json(data);
