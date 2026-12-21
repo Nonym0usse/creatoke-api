@@ -19,13 +19,14 @@ export function isBot(userAgent: string | undefined): boolean {
 }
 
 // Date du jour et mois à l'heure de Paris
-function parisDay(date = new Date()): string {
+export function parisDay(date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }
 
-function visitorHash(day: string, ip: string, userAgent: string): string {
+/** Empreinte anonyme valable un seul jour (la clé change chaque jour). */
+export function dailyHash(day: string, value: string): string {
   const daySecret = crypto.createHmac("sha256", process.env.JWT_SECRET || "creatoke-visits").update(`visits:${day}`).digest();
-  return crypto.createHmac("sha256", daySecret).update(`${ip}|${userAgent}`).digest("hex");
+  return crypto.createHmac("sha256", daySecret).update(value).digest("hex");
 }
 
 /** Compte la visite si ce visiteur n'est pas encore venu aujourd'hui. Renvoie true si elle est nouvelle. */
@@ -33,7 +34,7 @@ export async function recordVisit(ip: string, userAgent: string): Promise<boolea
   const day = parisDay();
   const result = await execute("INSERT IGNORE INTO site_visit_days (day, visitor) VALUES (?, ?)", [
     day,
-    visitorHash(day, ip, userAgent),
+    dailyHash(day, `${ip}|${userAgent}`),
   ]);
   if (result.affectedRows !== 1) return false;
   await execute("INSERT INTO site_visit_months (month, visits) VALUES (?, 1) ON DUPLICATE KEY UPDATE visits = visits + 1", [
