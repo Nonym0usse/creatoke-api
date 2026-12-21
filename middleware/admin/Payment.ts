@@ -1,4 +1,4 @@
-import { insertRow, newId, pick, selectOne, selectRows, type DbRecord } from "../../database/mysql.ts";
+import { insertRow, newId, selectOne, selectRows, type DbRecord } from "../../database/mysql.ts";
 import {
   nextInvoiceNumber,
   generateInvoicePdf,
@@ -12,16 +12,54 @@ import {
   renderEmailTemplate,
   logoBase64,
 } from "../../services/mailer.ts";
+import { parisDay } from "../../services/siteVisits.ts";
 
-const SELLING_COLUMNS = [
-  "date", "month", "year", "email_client", "nom_client", "id_song",
-  "titre_chanson", "licence_name", "price", "songUrlDownload",
-] as const;
+// Fichier livré pour chaque licence (le nom de la licence est aussi la colonne de son prix).
+const SOLD_FILES: Record<string, string> = {
+  price_base: "chanson_mp3",
+  price_premium: "chanson_wav",
+  price_base_creatoke: "creatoke_mp3",
+  price_premium_creatoke: "creatoke_wav",
+};
+
+// Le nom vient du navigateur et figure dans l'e-mail : ni lien, ni adresse, ni mise en forme.
+function cleanName(value: unknown): string {
+  return String(value ?? "")
+    .replace(/[^\p{L}\p{M}\s'’.-]/gu, " ")
+    .replace(/\.(?=\S)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+}
+
+export class UnknownSaleError extends Error {}
 
 export class Payment {
+  // Le navigateur n'indique que la chanson, la licence et l'acheteur. Titre, prix et fichier
+  // livré sont relus en base : sinon n'importe qui pourrait faire envoyer, au nom de
+  // Créatoké, un e-mail contenant le lien de son choix.
   async createPayment(data: Record<string, unknown>): Promise<DbRecord> {
+    const licence = String(data.licence_name ?? "");
+    const fileColumn = Object.hasOwn(SOLD_FILES, licence) ? SOLD_FILES[licence] : undefined;
+    const song = fileColumn ? await selectOne("SELECT * FROM musics WHERE id = ?", [String(data.id_song ?? "")]) : null;
+    const file = song && fileColumn ? song[fileColumn] : null;
+    if (!song || typeof file !== "string" || !file) throw new UnknownSaleError("UNKNOWN_SALE");
+
+    const [year, month, day] = parisDay().split("-");
     const id = newId();
-    await insertRow("selling", { ...pick(data, SELLING_COLUMNS), id });
+    await insertRow("selling", {
+      id,
+      date: `${day}/${month}/${year}`,
+      month,
+      year: Number(year),
+      email_client: String(data.email_client).trim(),
+      nom_client: cleanName(data.nom_client),
+      id_song: song.id,
+      titre_chanson: song.title,
+      licence_name: licence,
+      price: Number(song[licence]) || 0,
+      songUrlDownload: file,
+    });
     const created = await selectOne("SELECT * FROM selling WHERE id = ?", [id]);
     if (created) return created;
     throw new Error("Failed to retrieve newly created payment.");

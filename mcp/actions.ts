@@ -229,12 +229,12 @@ export function registerActions(server: McpServer, ctx: McpContext): void {
   const action = <Shape extends z.ZodRawShape>(
     name: string,
     config: { title: string; description: string; inputSchema: Shape; annotations: Record<string, unknown> },
-    run: (args: z.objectOutputType<Shape, z.ZodTypeAny>) => Promise<unknown>,
+    run: (args: z.output<z.ZodObject<Shape>>) => Promise<unknown>,
   ) => {
     server.registerTool(
       name,
       { ...config, annotations: { title: config.title, ...config.annotations } },
-      (async (args: z.objectOutputType<Shape, z.ZodTypeAny>) => {
+      (async (args: z.output<z.ZodObject<Shape>>) => {
         if (!canWrite) {
           return { content: [{ type: "text", text: "Ce connecteur a été autorisé en lecture seule. Déconnectez-le puis reconnectez-le pour autoriser les modifications." }], isError: true };
         }
