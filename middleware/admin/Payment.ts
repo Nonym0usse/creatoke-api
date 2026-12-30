@@ -13,6 +13,7 @@ import {
   logoBase64,
 } from "../../services/mailer.ts";
 import { parisDay } from "../../services/siteVisits.ts";
+import { downloadUrl } from "../../services/storage.ts";
 
 // Fichier livré pour chaque licence (le nom de la licence est aussi la colonne de son prix).
 const SOLD_FILES: Record<string, string> = {
@@ -103,7 +104,10 @@ export class Payment {
         image: await logoBase64(),
         nom_client: invoiceData.nom_client,
         titre_chanson: invoiceData.titre_chanson,
-        songUrlDownload: String(selling.songUrlDownload ?? ""),
+        songUrlDownload: downloadUrl(
+          String(selling.songUrlDownload ?? ""),
+          invoiceData.titre_chanson + (invoiceData.licence_name.endsWith("_creatoke") ? " (créatoké)" : ""),
+        ),
         invoiceNumber: invoiceData.invoiceNumber,
       });
 

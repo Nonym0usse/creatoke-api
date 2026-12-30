@@ -55,6 +55,27 @@ export function buildPublicUrl(req: Request | null, relativePath: string): strin
   return `${proto}://${host.replace(/\/+$/, "")}/uploads/${encodePath(relativePath)}`;
 }
 
+// Lien qui télécharge une musique au lieu de l'ouvrir dans un lecteur (route dans app.ts).
+export function downloadUrl(fileUrl: string, title: string): string {
+  const extension = /\.(mp3|wav)$/i.exec(fileUrl)?.[0];
+  return extension ? `${fileUrl}${extension}?titre=${encodeURIComponent(title)}` : fileUrl;
+}
+
+// En-tête qui fait enregistrer le fichier sous le titre de la chanson s'il est donné, sinon
+// sous son nom d'origine. Le nom part en UTF-8, avec une version sans accents en secours.
+export function downloadHeader(filePath: string, title: unknown): string {
+  const name = (typeof title === "string" ? title : "")
+    .toWellFormed()
+    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ")
+    .slice(0, 120)
+    .replace(/[.…\s]+(?=$| \()/g, "")
+    .trim();
+  const fileName = name ? name + path.extname(filePath).toLowerCase() : path.basename(filePath);
+  const ascii = fileName.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\x20-\x7e]|["\\%]/g, "_");
+  const utf8 = encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+}
+
 // Chemin disque d'un fichier public à partir de son URL, ou null si l'URL
 // ne désigne pas un fichier de uploads/ (URL externe, placeholder...).
 export function localPathFromUrl(url: unknown): string | null {

@@ -20,7 +20,7 @@ import uploadRouter from "./routes/admin/upload.ts";
 import sectionsRouter from "./routes/admin/sections.ts";
 import mcpRouter from "./routes/mcp.ts";
 import { verifyToken } from "./services/auth.ts";
-import { UPLOAD_DIR } from "./services/storage.ts";
+import { UPLOAD_DIR, downloadHeader } from "./services/storage.ts";
 
 const app = express();
 app.disable("x-powered-by");
@@ -85,9 +85,10 @@ app.use(
   }),
 );
 
-// Anciens liens de téléchargement : le front ajoutait ".mp3"/".wav" à l'URL du
-// fichier (sans effet avec Firebase, où l'ajout tombait dans le token). Ces liens
-// ont été envoyés par email : on sert le fichier sans l'extension en trop.
+// Téléchargement d'une musique : URL du fichier avec l'extension doublée (voir downloadUrl).
+// L'hébergeur sert lui-même les fichiers de /uploads, sans CORS et en les ouvrant dans un
+// lecteur ; cette adresse n'existe pas sur le disque, donc la demande arrive ici et le
+// fichier est enregistré. Utilisé par le site, l'e-mail d'achat et d'anciens e-mails.
 app.get(/^\/uploads\/.+\.(mp3|wav)$/i, (req: Request, res: Response, next) => {
   let requested: string;
   try {
@@ -97,7 +98,10 @@ app.get(/^\/uploads\/.+\.(mp3|wav)$/i, (req: Request, res: Response, next) => {
   }
   const original = path.resolve(UPLOAD_DIR, requested.replace(/\.(mp3|wav)$/i, ""));
   if (!original.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(original)) return next();
-  res.sendFile(original, { maxAge: "7d" });
+  res.sendFile(original, {
+    maxAge: "7d",
+    headers: { "Content-Disposition": downloadHeader(original, req.query.titre) },
+  });
 });
 
 app.use("/", indexRouter);
